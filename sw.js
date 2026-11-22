@@ -1,5 +1,5 @@
 // Service Worker for Workout Pro PWA
-const CACHE_NAME = 'workout-pro-v23';
+const CACHE_NAME = 'workout-pro-v24';
 const urlsToCache = [
   '/',
   '/index.html',

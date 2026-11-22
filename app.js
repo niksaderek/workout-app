@@ -4154,8 +4154,21 @@ const WorkoutTracker = () => {
     const baseline = relMedium ?? mean(shown);
     const pct = val => val === null ? null : Math.round((val - baseline) / baseline * 100);
     const counted = ['low', 'medium', 'high'].reduce((n, lvl) => n + (relMean(lvl) === null ? 0 : groups[lvl].length), 0);
+
+    // Session-to-session volume noise is large (SD ~15-20% of the day mean), so a gap
+    // between two small groups is only a real effect when it clears ~2 standard errors.
+    // Otherwise the bars invite a conclusion the data cannot support.
+    const stdErr = lvl => {
+      const a = groups[lvl];
+      const m = mean(a);
+      return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)) / Math.sqrt(a.length);
+    };
+    const baseLevel = relMedium !== null ? 'medium' : ['low', 'high'].find(l => relMean(l) !== null);
+    const isClearGap = lvl => lvl === baseLevel || Math.abs(relMean(lvl) - relMean(baseLevel)) > 2 * Math.sqrt(stdErr(lvl) ** 2 + stdErr(baseLevel) ** 2);
+    const levels = ['high', 'medium', 'low'].filter(l => relMean(l) !== null);
     return {
       total: counted,
+      hasClearEffect: levels.some(l => l !== baseLevel && isClearGap(l)),
       rows: [{
         level: 'high',
         label: 'High',
@@ -5037,8 +5050,10 @@ const WorkoutTracker = () => {
       className: `${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5 shadow-sm`
     }, /*#__PURE__*/React.createElement("h3", {
       className: `text-lg font-bold ${darkMode ? 'text-white' : 'text-gray-900'} mb-4`
-    }, "\u26A1 Energy vs Volume"), /*#__PURE__*/React.createElement("div", {
-      className: "space-y-3"
+    }, "\u26A1 Energy vs Volume"), !stats.hasClearEffect && /*#__PURE__*/React.createElement("div", {
+      className: `text-sm font-medium mb-3 ${darkMode ? 'text-amber-400' : 'text-amber-600'}`
+    }, "No clear effect: the gaps below are within normal session-to-session variation, so energy does not visibly change your volume."), /*#__PURE__*/React.createElement("div", {
+      className: `space-y-3 ${stats.hasClearEffect ? '' : 'opacity-50'}`
     }, stats.rows.map(row => /*#__PURE__*/React.createElement("div", {
       key: row.level,
       className: "flex items-center gap-3"
