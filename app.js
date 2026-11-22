@@ -721,13 +721,40 @@ const WorkoutIcon = ({
   }, emoji);
 };
 
+// Least-squares line through values by index. Returns { slope, intercept } or null for < 3 points.
+const fitTrendLine = values => {
+  const n = values.length;
+  if (n < 3) return null;
+  const meanX = (n - 1) / 2;
+  const meanY = values.reduce((a, b) => a + b, 0) / n;
+  let num = 0,
+    den = 0;
+  values.forEach((y, x) => {
+    num += (x - meanX) * (y - meanY);
+    den += (x - meanX) ** 2;
+  });
+  const slope = num / den;
+  return {
+    slope,
+    intercept: meanY - slope * meanX
+  };
+};
+
 // LineChart component for timeline visualization
+// metric 'volume' | 'reps' read d.volume / d.reps; any other metric reads d.value.
+// tight: scale the Y axis to the data range (trend charts) instead of starting at 0.
+// baseline: optional reference value drawn as a dashed line. showTrend: dashed fitted trend line.
+// formatValue(value, point): tooltip text override.
 const LineChart = ({
   data,
   metric,
   darkMode,
   onPointClick,
-  selectedPoint
+  selectedPoint,
+  tight = false,
+  baseline = null,
+  showTrend = false,
+  formatValue = null
 }) => {
   if (!data || data.length === 0) return null;
   const [hoveredPoint, setHoveredPoint] = React.useState(null);
@@ -746,10 +773,18 @@ const LineChart = ({
   const values = data.map(d => {
     if (metric === 'volume') return d.volume;
     if (metric === 'reps') return d.reps;
-    return 0;
+    return d.value;
   });
-  const maxValue = Math.max(...values, 1);
-  const minValue = Math.min(...values, 0);
+  let maxValue = Math.max(...values, 1);
+  let minValue = Math.min(...values, 0);
+  if (tight) {
+    const refs = baseline == null ? values : [...values, baseline];
+    const lo = Math.min(...refs);
+    const hi = Math.max(...refs);
+    const margin = (hi - lo) * 0.15 || 1;
+    minValue = lo - margin;
+    maxValue = hi + margin;
+  }
 
   // Scale functions
   const scaleX = index => {
@@ -778,7 +813,8 @@ const LineChart = ({
   };
 
   // Y-axis labels
-  const yAxisLabels = [maxValue, Math.round(maxValue / 2), 0];
+  const yAxisLabels = tight ? [Math.round(maxValue), Math.round((maxValue + minValue) / 2), Math.round(minValue)] : [maxValue, Math.round(maxValue / 2), 0];
+  const trendFit = showTrend ? fitTrendLine(values) : null;
   return /*#__PURE__*/React.createElement("svg", {
     width: width,
     height: height,
@@ -802,6 +838,21 @@ const LineChart = ({
       fontSize: "12",
       fill: darkMode ? '#9CA3AF' : '#6B7280'
     }, value));
+  }), baseline != null && /*#__PURE__*/React.createElement("line", {
+    x1: padding.left,
+    y1: scaleY(baseline),
+    x2: width - padding.right,
+    y2: scaleY(baseline),
+    stroke: darkMode ? '#9CA3AF' : '#6B7280',
+    strokeWidth: "1"
+  }), trendFit && /*#__PURE__*/React.createElement("line", {
+    x1: scaleX(0),
+    y1: scaleY(trendFit.intercept),
+    x2: scaleX(values.length - 1),
+    y2: scaleY(trendFit.intercept + trendFit.slope * (values.length - 1)),
+    stroke: trendFit.slope >= 0 ? '#22C55E' : '#EF4444',
+    strokeWidth: "2",
+    strokeDasharray: "6,4"
   }), /*#__PURE__*/React.createElement("path", {
     d: pathData,
     fill: "none",
@@ -836,9 +887,9 @@ const LineChart = ({
       textAnchor: "middle",
       fontSize: "10"
     }, point.energyLevel === 'low' ? '😑' : point.energyLevel === 'medium' ? '🙂' : '😄'), isHovered && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("rect", {
-      x: x - 35,
+      x: x - (formatValue ? 50 : 35),
       y: y - 40,
-      width: "70",
+      width: formatValue ? 100 : 70,
       height: metric === 'volume' && point.energyLevel ? 42 : 30,
       fill: darkMode ? '#1F2937' : '#FFFFFF',
       stroke: darkMode ? '#374151' : '#E5E7EB',
@@ -851,7 +902,7 @@ const LineChart = ({
       fontSize: "11",
       fontWeight: "bold",
       fill: darkMode ? '#60A5FA' : '#3B82F6'
-    }, metric === 'volume' ? `${values[i].toLocaleString()} kg` : `${values[i]} reps`), /*#__PURE__*/React.createElement("text", {
+    }, formatValue ? formatValue(values[i], point) : metric === 'volume' ? `${values[i].toLocaleString()} kg` : `${values[i]} reps`), /*#__PURE__*/React.createElement("text", {
       x: x,
       y: y - 16,
       textAnchor: "middle",
@@ -1806,8 +1857,10 @@ const WorkoutTracker = () => {
   });
   const [isDraggingExercise, setIsDraggingExercise] = useState(false);
   const [dropTargetIndex, setDropTargetIndex] = useState(null);
-  const [timelineRange, setTimelineRange] = useState('2weeks'); // '2weeks', '4weeks', '3months', '6months', 'all'
+  const [timelineRange, setTimelineRange] = useState('3months'); // '2weeks', '4weeks', '3months', '6months', 'all'
+  const [strengthTrendExercise, setStrengthTrendExercise] = useState(null); // null = exercise with most sessions in range
   const [selectedTimelinePoint, setSelectedTimelinePoint] = useState(null);
+  const [progressRange, setProgressRange] = useState('3months'); // '4weeks', '3months', '6months', 'all'
   const [showUpdateNotification, setShowUpdateNotification] = useState(false);
   const [substituteDropdown, setSubstituteDropdown] = useState(null); // exerciseIndex or null
   const [showProgressTimeline, setShowProgressTimeline] = useState(false); // collapsible Progress Timeline (default: hidden)
@@ -4120,6 +4173,134 @@ const WorkoutTracker = () => {
       maxMean: Math.max(relLow ?? 0, relMedium ?? 0, relHigh ?? 0)
     };
   };
+
+  // FUNC_ID: getExerciseSessions | { [exerciseName]: { unit, sessions[] } } for a range, oldest session first
+  // Each session is scored by its best set: e1RM for weighted reps work (reps <= 12), raw top
+  // value otherwise. setsAtMax is the double-progression status of that session: sets at the
+  // heaviest weight that reached the top of plannedReps.
+  const getExerciseSessions = range => {
+    const now = new Date();
+    let startDate = null;
+    if (range === '2weeks') {
+      startDate = new Date(now);
+      startDate.setDate(now.getDate() - 14);
+    } else if (range === '4weeks') {
+      startDate = new Date(now);
+      startDate.setDate(now.getDate() - 28);
+    } else if (range === '3months') {
+      startDate = new Date(now);
+      startDate.setMonth(now.getMonth() - 3);
+    } else if (range === '6months') {
+      startDate = new Date(now);
+      startDate.setMonth(now.getMonth() - 6);
+    }
+    const byExercise = {};
+    [...statsHistory].sort((a, b) => new Date(a.date) - new Date(b.date)).filter(w => !startDate || new Date(w.date) >= startDate).forEach(workout => {
+      workout.exercises.forEach(exercise => {
+        const unit = getExerciseUnit(exercise);
+        const sets = (exercise.sets || []).map(s => ({
+          weight: parseFloat(s.weight) || 0,
+          reps: parseFloat(s.reps) || 0
+        })).filter(s => s.reps > 0);
+        if (sets.length === 0) return;
+        const weightedSets = unit === 'reps' ? sets.filter(s => s.weight > 0 && s.reps <= 12) : [];
+        let session;
+        if (weightedSets.length > 0) {
+          const top = weightedSets.reduce((a, b) => calculateEstimated1RM(b.weight, b.reps) > calculateEstimated1RM(a.weight, a.reps) ? b : a);
+          session = {
+            date: workout.date,
+            weighted: true,
+            weight: top.weight,
+            reps: top.reps,
+            metric: calculateEstimated1RM(top.weight, top.reps)
+          };
+        } else {
+          const top = sets.reduce((a, b) => b.reps > a.reps ? b : a);
+          session = {
+            date: workout.date,
+            weighted: false,
+            weight: top.weight,
+            reps: top.reps,
+            metric: top.reps
+          };
+        }
+        const maxReps = unit === 'reps' ? parseMaxPlannedReps(exercise.plannedReps) : null;
+        if (maxReps) {
+          const heaviest = Math.max(...sets.map(s => s.weight));
+          session.setsAtMax = {
+            hit: sets.filter(s => s.weight === heaviest && s.reps >= maxReps).length,
+            total: exercise.sets.length,
+            maxReps
+          };
+        }
+        (byExercise[exercise.name] = byExercise[exercise.name] || {
+          unit,
+          sessions: []
+        }).sessions.push(session);
+      });
+    });
+    return byExercise;
+  };
+
+  // Sessions of one exercise in the mode (weighted / unweighted) of its latest session,
+  // so e1RM and raw rep counts are never plotted on the same line.
+  const getSameModeSessions = sessions => {
+    const last = sessions[sessions.length - 1];
+    return sessions.filter(s => s.weighted === last.weighted);
+  };
+
+  // FUNC_ID: getExerciseProgress | Per-exercise first-vs-latest comparison inside a range
+  // Returns [{ name, sessions, unitLabel, weighted, first, last, changePct, trend, setsAtMax }] newest-trained first.
+  // Needs >= 2 sessions in the same mode — one data point is not a trend, so such exercises are omitted.
+  const getExerciseProgress = range => Object.entries(getExerciseSessions(range)).map(([name, {
+    unit,
+    sessions
+  }]) => {
+    const sameMode = getSameModeSessions(sessions);
+    if (sameMode.length < 2) return null;
+    const first = sameMode[0];
+    const last = sameMode[sameMode.length - 1];
+    // Change along the fitted trend line, so one unusually heavy or light first/last
+    // session does not decide the verdict; 2 sessions fall back to first vs last.
+    const fit = fitTrendLine(sameMode.map(s => s.metric));
+    const startFit = fit ? fit.intercept : first.metric;
+    const endFit = fit ? fit.intercept + fit.slope * (sameMode.length - 1) : last.metric;
+    const changePct = startFit > 0 ? (endFit - startFit) / startFit * 100 : 0;
+    const trend = changePct >= 2 ? 'up' : changePct <= -2 ? 'down' : 'flat';
+    return {
+      name,
+      sessions: sameMode.length,
+      unitLabel: UNIT_CONFIG[unit].label,
+      weighted: last.weighted,
+      first,
+      last,
+      changePct,
+      trend,
+      setsAtMax: last.setsAtMax || null
+    };
+  }).filter(Boolean).sort((a, b) => new Date(b.last.date) - new Date(a.last.date));
+
+  // FUNC_ID: getVolumeIndexData | Timeline days with volume as % of that workout day's usual volume
+  // Raw volume cross-compares leg day with arm day (day-type mix, not progress), so each day is
+  // indexed against the mean of the same workout name in the range (100 = usual). A workout name
+  // needs >= 3 sessions in the range to have a meaningful "usual".
+  const getVolumeIndexData = timelineData => {
+    const dayName = d => d.workouts[0].workoutName || d.workouts[0].name || '';
+    const sums = {};
+    timelineData.forEach(d => {
+      if (d.volume <= 0) return;
+      const s = sums[dayName(d)] = sums[dayName(d)] || {
+        total: 0,
+        count: 0
+      };
+      s.total += d.volume;
+      s.count += 1;
+    });
+    return timelineData.filter(d => d.volume > 0 && sums[dayName(d)].count >= 3).map(d => ({
+      ...d,
+      value: Math.round(d.volume / (sums[dayName(d)].total / sums[dayName(d)].count) * 100)
+    }));
+  };
   const getTimelineData = () => {
     if (statsHistory.length === 0) return [];
     const now = new Date();
@@ -5180,6 +5361,84 @@ const WorkoutTracker = () => {
         className: `flex-1 text-center ${idx === standard.levelIndex ? darkMode ? 'text-blue-400 font-semibold' : 'text-blue-600 font-semibold' : darkMode ? 'text-gray-500' : 'text-gray-400'}`
       }, levelName))));
     }))));
+  })(), (() => {
+    const progress = getExerciseProgress(progressRange);
+    const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
+    const trendStyle = {
+      up: {
+        arrow: '↑',
+        cls: 'text-green-500'
+      },
+      flat: {
+        arrow: '→',
+        cls: darkMode ? 'text-gray-400' : 'text-gray-500'
+      },
+      down: {
+        arrow: '↓',
+        cls: 'text-red-500'
+      }
+    };
+    const counts = {
+      up: 0,
+      flat: 0,
+      down: 0
+    };
+    progress.forEach(p => {
+      counts[p.trend] += 1;
+    });
+    const fmt = (s, p) => p.weighted ? `${s.weight} kg × ${s.reps}` : `${s.reps} ${p.unitLabel}`;
+    return /*#__PURE__*/React.createElement("div", {
+      className: `${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`
+    }, /*#__PURE__*/React.createElement("h3", {
+      className: `font-bold text-lg ${darkMode ? 'text-white' : 'text-gray-900'} mb-1 flex items-center gap-2`
+    }, /*#__PURE__*/React.createElement(TrendingUp, {
+      size: 20
+    }), "Exercise Progress"), /*#__PURE__*/React.createElement("div", {
+      className: `text-xs ${muted} mb-4`
+    }, "% = trend line across all sessions in range, by best set (estimated 1RM for weighted lifts)."), /*#__PURE__*/React.createElement("div", {
+      className: "flex gap-2 mb-4 overflow-x-auto pb-2"
+    }, [{
+      value: '4weeks',
+      label: '4 Weeks'
+    }, {
+      value: '3months',
+      label: '3 Months'
+    }, {
+      value: '6months',
+      label: '6 Months'
+    }, {
+      value: 'all',
+      label: 'All Time'
+    }].map(range => /*#__PURE__*/React.createElement("button", {
+      key: range.value,
+      onClick: () => setProgressRange(range.value),
+      className: `px-4 py-2 rounded-lg whitespace-nowrap font-medium transition-all touch-manipulation ${progressRange === range.value ? darkMode ? 'bg-blue-600 text-white' : 'bg-blue-500 text-white' : darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-200 hover:bg-gray-300 text-gray-700'}`
+    }, range.label))), progress.length === 0 ? /*#__PURE__*/React.createElement("div", {
+      className: `text-sm ${muted} py-4 text-center`
+    }, "Needs at least 2 sessions of an exercise in this range.") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+      className: `text-sm font-semibold mb-3 ${darkMode ? 'text-white' : 'text-gray-900'}`
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-green-500"
+    }, counts.up, " improved"), ' · ', /*#__PURE__*/React.createElement("span", {
+      className: muted
+    }, counts.flat, " flat"), ' · ', /*#__PURE__*/React.createElement("span", {
+      className: "text-red-500"
+    }, counts.down, " down")), /*#__PURE__*/React.createElement("div", {
+      className: "space-y-2"
+    }, progress.map(p => /*#__PURE__*/React.createElement("div", {
+      key: p.name,
+      className: `${darkMode ? 'bg-gray-900' : 'bg-gray-50'} rounded-lg p-3`
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "flex items-center justify-between gap-2"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: `font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`
+    }, p.name), /*#__PURE__*/React.createElement("div", {
+      className: `font-bold ${trendStyle[p.trend].cls}`
+    }, trendStyle[p.trend].arrow, " ", p.changePct > 0 ? '+' : '', p.changePct.toFixed(1), "%")), /*#__PURE__*/React.createElement("div", {
+      className: `text-xs ${muted} mt-1`
+    }, fmt(p.first, p), " \u2192 ", fmt(p.last, p), " \xB7 ", p.sessions, " sessions"), p.setsAtMax && /*#__PURE__*/React.createElement("div", {
+      className: `text-xs mt-1 ${p.setsAtMax.hit >= p.setsAtMax.total ? 'text-green-500' : muted}`
+    }, "Last session: ", p.setsAtMax.hit, "/", p.setsAtMax.total, " sets at max (", p.setsAtMax.maxReps, ")", p.setsAtMax.hit >= p.setsAtMax.total ? ' — raise weight' : ''))))));
   })(), /*#__PURE__*/React.createElement("div", {
     className: `${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`
   }, /*#__PURE__*/React.createElement("button", {
@@ -5226,31 +5485,74 @@ const WorkoutTracker = () => {
         className: `text-center py-8 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
       }, "No workout data available for this time range.");
     }
+    const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
+    const volumeIndex = getVolumeIndexData(timelineData);
+    const volumeFit = fitTrendLine(volumeIndex.map(d => d.value));
+    const volumeTrendPct = volumeFit ? volumeFit.slope * (volumeIndex.length - 1) : null;
+    const sessionsByName = getExerciseSessions(timelineRange);
+    const strengthOptions = Object.entries(sessionsByName).map(([name, {
+      sessions
+    }]) => ({
+      name,
+      sessions: getSameModeSessions(sessions)
+    })).filter(o => o.sessions.length >= 3).sort((a, b) => b.sessions.length - a.sessions.length);
+    const selectedStrength = strengthOptions.find(o => o.name === strengthTrendExercise) || strengthOptions[0] || null;
+    const strengthPoints = selectedStrength ? selectedStrength.sessions.map(s => ({
+      date: s.date,
+      value: Math.round(s.metric * 10) / 10,
+      weighted: s.weighted,
+      weight: s.weight,
+      reps: s.reps
+    })) : [];
+    const strengthFit = fitTrendLine(strengthPoints.map(p => p.value));
+    const strengthTrendPct = strengthFit && strengthFit.intercept > 0 ? strengthFit.slope * (strengthPoints.length - 1) / strengthFit.intercept * 100 : null;
+    const trendCaption = (pct, suffix) => /*#__PURE__*/React.createElement("div", {
+      className: `text-sm font-semibold mb-2 ${pct >= 2 ? 'text-green-500' : pct <= -2 ? 'text-red-500' : muted}`
+    }, pct >= 2 ? '↑' : pct <= -2 ? '↓' : '→', " ", pct > 0 ? '+' : '', pct.toFixed(1), suffix);
     return /*#__PURE__*/React.createElement("div", {
       className: "space-y-6"
     }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
-      className: `text-sm font-medium ${darkMode ? 'text-gray-400' : 'text-gray-600'} mb-2`
-    }, "Total Volume (kg)"), /*#__PURE__*/React.createElement("div", {
-      className: "flex justify-center"
-    }, /*#__PURE__*/React.createElement(LineChart, {
-      data: timelineData,
-      metric: "volume",
-      darkMode: darkMode,
-      onPointClick: setSelectedTimelinePoint,
-      selectedPoint: selectedTimelinePoint
-    }))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
-      className: `text-sm font-medium ${darkMode ? 'text-gray-400' : 'text-gray-600'} mb-2`
-    }, "Total Reps (per day)"), /*#__PURE__*/React.createElement("div", {
+      className: `text-sm font-medium ${muted} mb-1`
+    }, "Volume vs your usual (per workout day)"), /*#__PURE__*/React.createElement("div", {
       className: `text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'} mb-2 italic`
-    }, "Includes all reps (weighted, bodyweight, and core exercises). Stats above only count weighted reps."), /*#__PURE__*/React.createElement("div", {
+    }, "100% = average volume of that same workout in this range. Above the line = more than usual. Needs 3+ sessions of a workout."), volumeIndex.length >= 3 ? /*#__PURE__*/React.createElement(React.Fragment, null, trendCaption(volumeTrendPct, ' pts trend over this range'), /*#__PURE__*/React.createElement("div", {
       className: "flex justify-center"
     }, /*#__PURE__*/React.createElement(LineChart, {
-      data: timelineData,
-      metric: "reps",
+      data: volumeIndex,
+      metric: "value",
+      tight: true,
+      baseline: 100,
+      showTrend: true,
+      formatValue: v => `${v}% of usual`,
       darkMode: darkMode,
       onPointClick: setSelectedTimelinePoint,
       selectedPoint: selectedTimelinePoint
-    }))));
+    }))) : /*#__PURE__*/React.createElement("div", {
+      className: `text-sm ${muted} py-2`
+    }, "Not enough repeated sessions in this range yet.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+      className: `text-sm font-medium ${muted} mb-1`
+    }, "Strength trend"), /*#__PURE__*/React.createElement("div", {
+      className: `text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'} mb-2 italic`
+    }, "Best set of each session (estimated 1RM for weighted lifts, top reps otherwise). Dashed line = trend. Needs 3+ sessions."), selectedStrength ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+      className: "flex gap-2 mb-3 overflow-x-auto pb-2"
+    }, strengthOptions.map(o => /*#__PURE__*/React.createElement("button", {
+      key: o.name,
+      onClick: () => setStrengthTrendExercise(o.name),
+      className: `px-3 py-1 rounded-lg whitespace-nowrap text-sm font-medium touch-manipulation ${selectedStrength.name === o.name ? darkMode ? 'bg-blue-600 text-white' : 'bg-blue-500 text-white' : darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-200 hover:bg-gray-300 text-gray-700'}`
+    }, o.name))), strengthTrendPct !== null && trendCaption(strengthTrendPct, '% trend over this range'), /*#__PURE__*/React.createElement("div", {
+      className: "flex justify-center"
+    }, /*#__PURE__*/React.createElement(LineChart, {
+      data: strengthPoints,
+      metric: "value",
+      tight: true,
+      showTrend: true,
+      formatValue: (v, p) => p.weighted ? `${v} kg e1RM` : `${v} reps`,
+      darkMode: darkMode,
+      onPointClick: () => {},
+      selectedPoint: null
+    }))) : /*#__PURE__*/React.createElement("div", {
+      className: `text-sm ${muted} py-2`
+    }, "No exercise has 3+ sessions in this range yet.")));
   })()))), activeView === 'logging' && currentLog && /*#__PURE__*/React.createElement("div", {
     className: "space-y-4"
   }, /*#__PURE__*/React.createElement("div", {
