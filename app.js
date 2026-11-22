@@ -2792,6 +2792,11 @@ const WorkoutTracker = () => {
         bestE1RM,
         totalVolume,
         totalReps,
+        plannedSetCount: exercise.sets.length,
+        setResults: exercise.sets.map(s => ({
+          weight: parseFloat(s.weight) || 0,
+          reps: parseFloat(s.reps) || 0
+        })),
         difficulty: exercise.difficulty || null,
         topSetRepsHit,
         bodyWeight: bwForWorkout,
@@ -2827,13 +2832,21 @@ const WorkoutTracker = () => {
     if (!result) return result;
     return {
       ...result,
-      lastSummary: getLastSessionSummary(exerciseName)
+      lastSummary: getLastSessionSummary(exerciseName, plannedReps)
     };
   };
 
+  // Upper bound of planned reps: "6–8" -> 8, "12-20" -> 20, "5" -> 5; null when not numeric ("To failure")
+  const parseMaxPlannedReps = plannedReps => {
+    if (plannedReps == null) return null;
+    const nums = String(plannedReps).match(/\d+/g);
+    return nums ? parseInt(nums[nums.length - 1], 10) : null;
+  };
+
   // FUNC_ID: getLastSessionSummary | One-line recap of the most recent session for an exercise
-  // Returns e.g. "60 kg × 8 top set · 3 sets · 1440 kg volume", or null when no history.
-  const getLastSessionSummary = exerciseName => {
+  // Returns e.g. "60 kg × 8/8/7 · 2/3 sets at max (8) — keep weight", or null when no history.
+  // Double progression: weight goes up only once every planned set hits the top of the rep range.
+  const getLastSessionSummary = (exerciseName, plannedReps = null) => {
     const history = getExerciseHistory(exerciseName, 1);
     if (history.length === 0) return null;
     const last = history[0];
@@ -2844,6 +2857,14 @@ const WorkoutTracker = () => {
     if (unit !== 'reps') {
       if (!last.topSetRepsHit) return null;
       return last.bestWeight > 0 ? `Last time: ${last.bestWeight.toFixed(1)} kg × ${last.topSetRepsHit} ${label} best set` : `Last time: ${last.topSetRepsHit} ${label} best set`;
+    }
+    const maxReps = parseMaxPlannedReps(plannedReps);
+    if (maxReps && last.plannedSetCount > 0) {
+      const repsPerSet = last.setResults.map(s => s.reps).join('/');
+      const setsAtMax = last.setResults.filter(s => s.weight === last.bestWeight && s.reps >= maxReps).length;
+      const verdict = setsAtMax >= last.plannedSetCount ? 'raise weight' : 'keep weight';
+      const weightLabel = last.bestWeight > 0 ? `${last.bestWeight.toFixed(1)} kg × ` : '';
+      return `Last time: ${weightLabel}${repsPerSet} · ${setsAtMax}/${last.plannedSetCount} sets at max (${maxReps}) — ${verdict}`;
     }
     const parts = [];
     if (last.bestWeight > 0) {
