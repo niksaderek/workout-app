@@ -1864,6 +1864,8 @@ const WorkoutTracker = () => {
   const [showUpdateNotification, setShowUpdateNotification] = useState(false);
   const [substituteDropdown, setSubstituteDropdown] = useState(null); // exerciseIndex or null
   const [showProgressTimeline, setShowProgressTimeline] = useState(false); // collapsible Progress Timeline (default: hidden)
+  const [expandedNotes, setExpandedNotes] = useState({}); // logging view: exercise index -> notes expanded (default: hidden)
+  const [showExerciseProgress, setShowExerciseProgress] = useState(false); // collapsible Exercise Progress (default: hidden)
   const [showMuscleGroupBreakdown, setShowMuscleGroupBreakdown] = useState(false); // collapsible Muscle Group Breakdown (default: hidden)
   const [showPersonalRecords, setShowPersonalRecords] = useState(false); // collapsible Personal Records (default: hidden)
   const [showStrengthStandards, setShowStrengthStandards] = useState(false); // collapsible Strength Standards (default: hidden)
@@ -5066,6 +5068,93 @@ const WorkoutTracker = () => {
       className: `text-xs ${darkMode ? 'text-gray-500' : 'text-gray-500'} mt-3`
     }, "Based on ", stats.total, " rated workouts \xB7 each compared to that workout day's own average volume"));
   })(), (() => {
+    const progress = getExerciseProgress(progressRange);
+    const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
+    const trendStyle = {
+      up: {
+        arrow: '↑',
+        cls: 'text-green-500'
+      },
+      flat: {
+        arrow: '→',
+        cls: darkMode ? 'text-gray-400' : 'text-gray-500'
+      },
+      down: {
+        arrow: '↓',
+        cls: 'text-red-500'
+      }
+    };
+    const counts = {
+      up: 0,
+      flat: 0,
+      down: 0
+    };
+    progress.forEach(p => {
+      counts[p.trend] += 1;
+    });
+    const fmt = (s, p) => p.weighted ? `${s.weight} kg × ${s.reps}` : `${s.reps} ${p.unitLabel}`;
+    return /*#__PURE__*/React.createElement("div", {
+      className: `${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`
+    }, /*#__PURE__*/React.createElement("button", {
+      onClick: () => setShowExerciseProgress(!showExerciseProgress),
+      className: "w-full flex items-center justify-between mb-1"
+    }, /*#__PURE__*/React.createElement("h3", {
+      className: `font-bold text-lg ${darkMode ? 'text-white' : 'text-gray-900'} flex items-center gap-2`
+    }, /*#__PURE__*/React.createElement(TrendingUp, {
+      size: 20
+    }), "Exercise Progress"), showExerciseProgress ? /*#__PURE__*/React.createElement(ChevronUp, {
+      size: 20,
+      className: darkMode ? 'text-gray-400' : 'text-gray-600'
+    }) : /*#__PURE__*/React.createElement(ChevronDown, {
+      size: 20,
+      className: darkMode ? 'text-gray-400' : 'text-gray-600'
+    })), showExerciseProgress && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+      className: `text-xs ${muted} mb-4`
+    }, "% = trend line across all sessions in range, by best set (estimated 1RM for weighted lifts)."), /*#__PURE__*/React.createElement("div", {
+      className: "flex gap-2 mb-4 overflow-x-auto pb-2"
+    }, [{
+      value: '4weeks',
+      label: '4 Weeks'
+    }, {
+      value: '3months',
+      label: '3 Months'
+    }, {
+      value: '6months',
+      label: '6 Months'
+    }, {
+      value: 'all',
+      label: 'All Time'
+    }].map(range => /*#__PURE__*/React.createElement("button", {
+      key: range.value,
+      onClick: () => setProgressRange(range.value),
+      className: `px-4 py-2 rounded-lg whitespace-nowrap font-medium transition-all touch-manipulation ${progressRange === range.value ? darkMode ? 'bg-blue-600 text-white' : 'bg-blue-500 text-white' : darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-200 hover:bg-gray-300 text-gray-700'}`
+    }, range.label))), progress.length === 0 ? /*#__PURE__*/React.createElement("div", {
+      className: `text-sm ${muted} py-4 text-center`
+    }, "Needs at least 2 sessions of an exercise in this range.") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+      className: `text-sm font-semibold mb-3 ${darkMode ? 'text-white' : 'text-gray-900'}`
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-green-500"
+    }, counts.up, " improved"), ' · ', /*#__PURE__*/React.createElement("span", {
+      className: muted
+    }, counts.flat, " flat"), ' · ', /*#__PURE__*/React.createElement("span", {
+      className: "text-red-500"
+    }, counts.down, " down")), /*#__PURE__*/React.createElement("div", {
+      className: "space-y-2"
+    }, progress.map(p => /*#__PURE__*/React.createElement("div", {
+      key: p.name,
+      className: `${darkMode ? 'bg-gray-900' : 'bg-gray-50'} rounded-lg p-3`
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "flex items-center justify-between gap-2"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: `font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`
+    }, p.name), /*#__PURE__*/React.createElement("div", {
+      className: `font-bold ${trendStyle[p.trend].cls}`
+    }, trendStyle[p.trend].arrow, " ", p.changePct > 0 ? '+' : '', p.changePct.toFixed(1), "%")), /*#__PURE__*/React.createElement("div", {
+      className: `text-xs ${muted} mt-1`
+    }, fmt(p.first, p), " \u2192 ", fmt(p.last, p), " \xB7 ", p.sessions, " sessions"), p.setsAtMax && /*#__PURE__*/React.createElement("div", {
+      className: `text-xs mt-1 ${p.setsAtMax.hit >= p.setsAtMax.total ? 'text-green-500' : muted}`
+    }, "Last session: ", p.setsAtMax.hit, "/", p.setsAtMax.total, " sets at max (", p.setsAtMax.maxReps, ")", p.setsAtMax.hit >= p.setsAtMax.total ? ' — raise weight' : '')))))));
+  })(), (() => {
     const bestSets = getMainLiftsBestSets();
     const hasLifts = Object.keys(bestSets).length > 0;
     return /*#__PURE__*/React.createElement("div", {
@@ -5361,84 +5450,6 @@ const WorkoutTracker = () => {
         className: `flex-1 text-center ${idx === standard.levelIndex ? darkMode ? 'text-blue-400 font-semibold' : 'text-blue-600 font-semibold' : darkMode ? 'text-gray-500' : 'text-gray-400'}`
       }, levelName))));
     }))));
-  })(), (() => {
-    const progress = getExerciseProgress(progressRange);
-    const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
-    const trendStyle = {
-      up: {
-        arrow: '↑',
-        cls: 'text-green-500'
-      },
-      flat: {
-        arrow: '→',
-        cls: darkMode ? 'text-gray-400' : 'text-gray-500'
-      },
-      down: {
-        arrow: '↓',
-        cls: 'text-red-500'
-      }
-    };
-    const counts = {
-      up: 0,
-      flat: 0,
-      down: 0
-    };
-    progress.forEach(p => {
-      counts[p.trend] += 1;
-    });
-    const fmt = (s, p) => p.weighted ? `${s.weight} kg × ${s.reps}` : `${s.reps} ${p.unitLabel}`;
-    return /*#__PURE__*/React.createElement("div", {
-      className: `${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`
-    }, /*#__PURE__*/React.createElement("h3", {
-      className: `font-bold text-lg ${darkMode ? 'text-white' : 'text-gray-900'} mb-1 flex items-center gap-2`
-    }, /*#__PURE__*/React.createElement(TrendingUp, {
-      size: 20
-    }), "Exercise Progress"), /*#__PURE__*/React.createElement("div", {
-      className: `text-xs ${muted} mb-4`
-    }, "% = trend line across all sessions in range, by best set (estimated 1RM for weighted lifts)."), /*#__PURE__*/React.createElement("div", {
-      className: "flex gap-2 mb-4 overflow-x-auto pb-2"
-    }, [{
-      value: '4weeks',
-      label: '4 Weeks'
-    }, {
-      value: '3months',
-      label: '3 Months'
-    }, {
-      value: '6months',
-      label: '6 Months'
-    }, {
-      value: 'all',
-      label: 'All Time'
-    }].map(range => /*#__PURE__*/React.createElement("button", {
-      key: range.value,
-      onClick: () => setProgressRange(range.value),
-      className: `px-4 py-2 rounded-lg whitespace-nowrap font-medium transition-all touch-manipulation ${progressRange === range.value ? darkMode ? 'bg-blue-600 text-white' : 'bg-blue-500 text-white' : darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-200 hover:bg-gray-300 text-gray-700'}`
-    }, range.label))), progress.length === 0 ? /*#__PURE__*/React.createElement("div", {
-      className: `text-sm ${muted} py-4 text-center`
-    }, "Needs at least 2 sessions of an exercise in this range.") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-      className: `text-sm font-semibold mb-3 ${darkMode ? 'text-white' : 'text-gray-900'}`
-    }, /*#__PURE__*/React.createElement("span", {
-      className: "text-green-500"
-    }, counts.up, " improved"), ' · ', /*#__PURE__*/React.createElement("span", {
-      className: muted
-    }, counts.flat, " flat"), ' · ', /*#__PURE__*/React.createElement("span", {
-      className: "text-red-500"
-    }, counts.down, " down")), /*#__PURE__*/React.createElement("div", {
-      className: "space-y-2"
-    }, progress.map(p => /*#__PURE__*/React.createElement("div", {
-      key: p.name,
-      className: `${darkMode ? 'bg-gray-900' : 'bg-gray-50'} rounded-lg p-3`
-    }, /*#__PURE__*/React.createElement("div", {
-      className: "flex items-center justify-between gap-2"
-    }, /*#__PURE__*/React.createElement("div", {
-      className: `font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`
-    }, p.name), /*#__PURE__*/React.createElement("div", {
-      className: `font-bold ${trendStyle[p.trend].cls}`
-    }, trendStyle[p.trend].arrow, " ", p.changePct > 0 ? '+' : '', p.changePct.toFixed(1), "%")), /*#__PURE__*/React.createElement("div", {
-      className: `text-xs ${muted} mt-1`
-    }, fmt(p.first, p), " \u2192 ", fmt(p.last, p), " \xB7 ", p.sessions, " sessions"), p.setsAtMax && /*#__PURE__*/React.createElement("div", {
-      className: `text-xs mt-1 ${p.setsAtMax.hit >= p.setsAtMax.total ? 'text-green-500' : muted}`
-    }, "Last session: ", p.setsAtMax.hit, "/", p.setsAtMax.total, " sets at max (", p.setsAtMax.maxReps, ")", p.setsAtMax.hit >= p.setsAtMax.total ? ' — raise weight' : ''))))));
   })(), /*#__PURE__*/React.createElement("div", {
     className: `${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`
   }, /*#__PURE__*/React.createElement("button", {
@@ -5674,8 +5685,20 @@ const WorkoutTracker = () => {
   })(), /*#__PURE__*/React.createElement("div", {
     className: `text-xs ${darkMode ? 'text-gray-400' : 'text-gray-600'} mb-2`
   }, "Target: ", exercise.plannedSets, " \xD7 ", formatPlannedTarget(exercise.plannedReps, UNIT_CONFIG[getExerciseUnit(exercise)].label)), exercise.notes && /*#__PURE__*/React.createElement("div", {
-    className: `text-xs italic ${darkMode ? 'text-gray-500' : 'text-gray-500'} mb-2`
-  }, exercise.notes), (() => {
+    className: "mb-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => setExpandedNotes(prev => ({
+      ...prev,
+      [exIdx]: !prev[exIdx]
+    })),
+    className: `text-xs flex items-center gap-1 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`
+  }, expandedNotes[exIdx] ? /*#__PURE__*/React.createElement(ChevronUp, {
+    size: 14
+  }) : /*#__PURE__*/React.createElement(ChevronDown, {
+    size: 14
+  }), "Notes"), expandedNotes[exIdx] && /*#__PURE__*/React.createElement("div", {
+    className: `text-xs italic ${darkMode ? 'text-gray-500' : 'text-gray-500'} mt-1`
+  }, exercise.notes)), (() => {
     const suggestion = getSmartWeightSuggestion(exercise.name, exercise.plannedReps);
     if (!suggestion) return null;
 

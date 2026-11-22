@@ -1302,7 +1302,9 @@ const WorkoutTracker = () => {
   const [showUpdateNotification, setShowUpdateNotification] = useState(false);
   const [substituteDropdown, setSubstituteDropdown] = useState(null); // exerciseIndex or null
   const [showProgressTimeline, setShowProgressTimeline] = useState(false); // collapsible Progress Timeline (default: hidden)
-  const [showMuscleGroupBreakdown, setShowMuscleGroupBreakdown] = useState(false); // collapsible Muscle Group Breakdown (default: hidden)
+  const [expandedNotes, setExpandedNotes] = useState({}); // logging view: exercise index -> notes expanded (default: hidden)
+  const [showExerciseProgress, setShowExerciseProgress] = useState(false); // collapsible Exercise Progress (default: hidden)
+  const [showMuscleGroupBreakdown,setShowMuscleGroupBreakdown] = useState(false); // collapsible Muscle Group Breakdown (default: hidden)
   const [showPersonalRecords, setShowPersonalRecords] = useState(false); // collapsible Personal Records (default: hidden)
   const [showStrengthStandards, setShowStrengthStandards] = useState(false); // collapsible Strength Standards (default: hidden)
   const [expandedWorkouts, setExpandedWorkouts] = useState({}); // {workoutId: boolean} - track which workout previews are expanded
@@ -4483,6 +4485,97 @@ const WorkoutTracker = () => {
                   );
                 })()}
 
+            {/* Exercise Progress */}
+            {(() => {
+              const progress = getExerciseProgress(progressRange);
+              const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
+              const trendStyle = {
+                up: { arrow: '↑', cls: 'text-green-500' },
+                flat: { arrow: '→', cls: darkMode ? 'text-gray-400' : 'text-gray-500' },
+                down: { arrow: '↓', cls: 'text-red-500' }
+              };
+              const counts = { up: 0, flat: 0, down: 0 };
+              progress.forEach(p => { counts[p.trend] += 1; });
+              const fmt = (s, p) => p.weighted ? `${s.weight} kg × ${s.reps}` : `${s.reps} ${p.unitLabel}`;
+              return (
+                <div className={`${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`}>
+                  <button
+                    onClick={() => setShowExerciseProgress(!showExerciseProgress)}
+                    className="w-full flex items-center justify-between mb-1"
+                  >
+                    <h3 className={`font-bold text-lg ${darkMode ? 'text-white' : 'text-gray-900'} flex items-center gap-2`}>
+                      <TrendingUp size={20} />
+                      Exercise Progress
+                    </h3>
+                    {showExerciseProgress ? (
+                      <ChevronUp size={20} className={darkMode ? 'text-gray-400' : 'text-gray-600'} />
+                    ) : (
+                      <ChevronDown size={20} className={darkMode ? 'text-gray-400' : 'text-gray-600'} />
+                    )}
+                  </button>
+
+                  {showExerciseProgress && (
+                    <>
+                      <div className={`text-xs ${muted} mb-4`}>% = trend line across all sessions in range, by best set (estimated 1RM for weighted lifts).</div>
+                      <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
+                        {[
+                          { value: '4weeks', label: '4 Weeks' },
+                          { value: '3months', label: '3 Months' },
+                          { value: '6months', label: '6 Months' },
+                          { value: 'all', label: 'All Time' }
+                        ].map(range => (
+                          <button
+                            key={range.value}
+                            onClick={() => setProgressRange(range.value)}
+                            className={`px-4 py-2 rounded-lg whitespace-nowrap font-medium transition-all touch-manipulation ${
+                              progressRange === range.value
+                                ? darkMode ? 'bg-blue-600 text-white' : 'bg-blue-500 text-white'
+                                : darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-200 hover:bg-gray-300 text-gray-700'
+                            }`}
+                          >
+                            {range.label}
+                          </button>
+                        ))}
+                      </div>
+                      {progress.length === 0 ? (
+                        <div className={`text-sm ${muted} py-4 text-center`}>Needs at least 2 sessions of an exercise in this range.</div>
+                      ) : (
+                        <>
+                          <div className={`text-sm font-semibold mb-3 ${darkMode ? 'text-white' : 'text-gray-900'}`}>
+                            <span className="text-green-500">{counts.up} improved</span>
+                            {' · '}
+                            <span className={muted}>{counts.flat} flat</span>
+                            {' · '}
+                            <span className="text-red-500">{counts.down} down</span>
+                          </div>
+                          <div className="space-y-2">
+                            {progress.map(p => (
+                              <div key={p.name} className={`${darkMode ? 'bg-gray-900' : 'bg-gray-50'} rounded-lg p-3`}>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className={`font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`}>{p.name}</div>
+                                  <div className={`font-bold ${trendStyle[p.trend].cls}`}>
+                                    {trendStyle[p.trend].arrow} {p.changePct > 0 ? '+' : ''}{p.changePct.toFixed(1)}%
+                                  </div>
+                                </div>
+                                <div className={`text-xs ${muted} mt-1`}>
+                                  {fmt(p.first, p)} → {fmt(p.last, p)} · {p.sessions} sessions
+                                </div>
+                                {p.setsAtMax && (
+                                  <div className={`text-xs mt-1 ${p.setsAtMax.hit >= p.setsAtMax.total ? 'text-green-500' : muted}`}>
+                                    Last session: {p.setsAtMax.hit}/{p.setsAtMax.total} sets at max ({p.setsAtMax.maxReps}){p.setsAtMax.hit >= p.setsAtMax.total ? ' — raise weight' : ''}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Personal Records (Main Lifts) */}
             {(() => {
               const bestSets = getMainLiftsBestSets();
@@ -4879,82 +4972,6 @@ const WorkoutTracker = () => {
             })()}
 
 
-            {/* Exercise Progress */}
-            {(() => {
-              const progress = getExerciseProgress(progressRange);
-              const muted = darkMode ? 'text-gray-400' : 'text-gray-600';
-              const trendStyle = {
-                up: { arrow: '↑', cls: 'text-green-500' },
-                flat: { arrow: '→', cls: darkMode ? 'text-gray-400' : 'text-gray-500' },
-                down: { arrow: '↓', cls: 'text-red-500' }
-              };
-              const counts = { up: 0, flat: 0, down: 0 };
-              progress.forEach(p => { counts[p.trend] += 1; });
-              const fmt = (s, p) => p.weighted ? `${s.weight} kg × ${s.reps}` : `${s.reps} ${p.unitLabel}`;
-              return (
-                <div className={`${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`}>
-                  <h3 className={`font-bold text-lg ${darkMode ? 'text-white' : 'text-gray-900'} mb-1 flex items-center gap-2`}>
-                    <TrendingUp size={20} />
-                    Exercise Progress
-                  </h3>
-                  <div className={`text-xs ${muted} mb-4`}>% = trend line across all sessions in range, by best set (estimated 1RM for weighted lifts).</div>
-                  <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
-                    {[
-                      { value: '4weeks', label: '4 Weeks' },
-                      { value: '3months', label: '3 Months' },
-                      { value: '6months', label: '6 Months' },
-                      { value: 'all', label: 'All Time' }
-                    ].map(range => (
-                      <button
-                        key={range.value}
-                        onClick={() => setProgressRange(range.value)}
-                        className={`px-4 py-2 rounded-lg whitespace-nowrap font-medium transition-all touch-manipulation ${
-                          progressRange === range.value
-                            ? darkMode ? 'bg-blue-600 text-white' : 'bg-blue-500 text-white'
-                            : darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-200 hover:bg-gray-300 text-gray-700'
-                        }`}
-                      >
-                        {range.label}
-                      </button>
-                    ))}
-                  </div>
-                  {progress.length === 0 ? (
-                    <div className={`text-sm ${muted} py-4 text-center`}>Needs at least 2 sessions of an exercise in this range.</div>
-                  ) : (
-                    <>
-                      <div className={`text-sm font-semibold mb-3 ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                        <span className="text-green-500">{counts.up} improved</span>
-                        {' · '}
-                        <span className={muted}>{counts.flat} flat</span>
-                        {' · '}
-                        <span className="text-red-500">{counts.down} down</span>
-                      </div>
-                      <div className="space-y-2">
-                        {progress.map(p => (
-                          <div key={p.name} className={`${darkMode ? 'bg-gray-900' : 'bg-gray-50'} rounded-lg p-3`}>
-                            <div className="flex items-center justify-between gap-2">
-                              <div className={`font-medium ${darkMode ? 'text-white' : 'text-gray-900'}`}>{p.name}</div>
-                              <div className={`font-bold ${trendStyle[p.trend].cls}`}>
-                                {trendStyle[p.trend].arrow} {p.changePct > 0 ? '+' : ''}{p.changePct.toFixed(1)}%
-                              </div>
-                            </div>
-                            <div className={`text-xs ${muted} mt-1`}>
-                              {fmt(p.first, p)} → {fmt(p.last, p)} · {p.sessions} sessions
-                            </div>
-                            {p.setsAtMax && (
-                              <div className={`text-xs mt-1 ${p.setsAtMax.hit >= p.setsAtMax.total ? 'text-green-500' : muted}`}>
-                                Last session: {p.setsAtMax.hit}/{p.setsAtMax.total} sets at max ({p.setsAtMax.maxReps}){p.setsAtMax.hit >= p.setsAtMax.total ? ' — raise weight' : ''}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })()}
-
             {/* Progress Timeline */}
             <div className={`${darkMode ? 'bg-gray-800/50 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-5`}>
               <button
@@ -5293,7 +5310,18 @@ const WorkoutTracker = () => {
 
                 {/* Exercise notes from program template */}
                 {exercise.notes && (
-                  <div className={`text-xs italic ${darkMode ? 'text-gray-500' : 'text-gray-500'} mb-2`}>{exercise.notes}</div>
+                  <div className="mb-2">
+                    <button
+                      onClick={() => setExpandedNotes(prev => ({ ...prev, [exIdx]: !prev[exIdx] }))}
+                      className={`text-xs flex items-center gap-1 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}
+                    >
+                      {expandedNotes[exIdx] ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      Notes
+                    </button>
+                    {expandedNotes[exIdx] && (
+                      <div className={`text-xs italic ${darkMode ? 'text-gray-500' : 'text-gray-500'} mt-1`}>{exercise.notes}</div>
+                    )}
+                  </div>
                 )}
 
                 {/* Smart Weight Suggestion */}
