@@ -1410,6 +1410,49 @@ const withTimerResumed = (log, now) => ({
   lastActivityAt: now
 });
 
+// SECTION_ID: exercise-names
+// Exercise names match regardless of case and extra spaces ("Back extension " is "Back Extension").
+const exerciseNameKey = (name) => (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// Copy of history with every name replaced by its most used spelling (latest wins a tie). Stored data is untouched.
+const canonicalizeNames = (history) => {
+  const spellings = {}; // key -> { spelling: { count, last } }
+  let order = 0;
+  history.forEach(w => w.exercises.forEach(ex => {
+    const byName = (spellings[exerciseNameKey(ex.name)] = spellings[exerciseNameKey(ex.name)] || {});
+    const spelling = (ex.name || '').trim().replace(/\s+/g, ' ');
+    const seen = (byName[spelling] = byName[spelling] || { count: 0, last: 0 });
+    seen.count += 1;
+    seen.group = ex.muscleGroup || seen.group;
+    seen.last = ++order;
+  }));
+  const canonical = {};
+  Object.entries(spellings).forEach(([key, byName]) => {
+    canonical[key] = Object.entries(byName)
+      .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)[0];
+  });
+  return history.map(w => ({
+    ...w,
+    exercises: w.exercises.map(ex => {
+      const [name, { group }] = canonical[exerciseNameKey(ex.name)];
+      const differs = (ex.name || '').trim().replace(/\s+/g, ' ') !== name;
+      return { ...ex, name, ...(differs && group ? { muscleGroup: group } : {}) };
+    })
+  }));
+};
+
+// Records (history entries or program days) holding exercise `from`, rewritten to `to`. Unchanged records are omitted.
+const renameExercise = (records, from, to, muscleGroup) => {
+  const key = exerciseNameKey(from);
+  return records
+    .filter(r => r.exercises.some(ex => exerciseNameKey(ex.name) === key))
+    .map(r => ({
+      ...r,
+      exercises: r.exercises.map(ex => (exerciseNameKey(ex.name) === key ? { ...ex, name: to, muscleGroup } : ex))
+    }));
+};
+// END_SECTION: exercise-names
+
 const WorkoutTracker = () => {
   const [programs, setPrograms] = useState([]);
   const [activeProgramId, setActiveProgramId] = useState(null);
@@ -1459,9 +1502,14 @@ const WorkoutTracker = () => {
   const effectiveStatsFilter = statsProgramFilter === 'all' || programs.some(p => p.id === statsProgramFilter)
     ? statsProgramFilter
     : 'all';
+  // Every by-name reader (stats, prefill, suggestions) uses this; editing, backup and export use the raw records.
+  const namedHistory = React.useMemo(() => canonicalizeNames(completedWorkouts), [completedWorkouts]);
   const statsHistory = effectiveStatsFilter === 'all'
-    ? completedWorkouts
-    : completedWorkouts.filter(w => w.programId === effectiveStatsFilter);
+    ? namedHistory
+    : namedHistory.filter(w => w.programId === effectiveStatsFilter);
+
+  const [mergeFrom, setMergeFrom] = useState('');
+  const [mergeInto, setMergeInto] = useState('');
 
   const [bodyWeight, setBodyWeight] = useState(null); // Current body weight in kg
   const [bodyWeightHistory, setBodyWeightHistory] = useState([]); // All BW entries (ascending by date) for nearest-date lookup
@@ -1882,9 +1930,9 @@ const WorkoutTracker = () => {
   // Used to prefill each set box with what you actually lifted for THAT set last
   // time (ramping/drop sets differ per set), instead of one value repeated.
   const getLastSessionSets = (exerciseName) => {
-    for (let i = completedWorkouts.length - 1; i >= 0; i--) {
-      const workout = completedWorkouts[i];
-      const exercise = workout.exercises.find(ex => ex.name === exerciseName);
+    for (let i = namedHistory.length - 1; i >= 0; i--) {
+      const workout = namedHistory[i];
+      const exercise = workout.exercises.find(ex => exerciseNameKey(ex.name) === exerciseNameKey(exerciseName));
       if (exercise && exercise.sets && exercise.sets.some(s => s.weight || s.reps)) {
         return exercise.sets;
       }
@@ -2116,8 +2164,8 @@ const WorkoutTracker = () => {
           // For main lifts, match all variations via categorizeExercise
           return categorizeExercise(ex.name) === exerciseName;
         } else {
-          // For other exercises, use exact name match
-          return ex.name === exerciseName;
+          // For other exercises, match by name
+          return exerciseNameKey(ex.name) === exerciseNameKey(exerciseName);
         }
       });
 
@@ -2373,9 +2421,9 @@ const WorkoutTracker = () => {
   const getExerciseHistory = (exerciseName, maxWorkouts = 5) => {
     const history = [];
 
-    for (let i = completedWorkouts.length - 1; i >= 0 && history.length < maxWorkouts; i--) {
-      const workout = completedWorkouts[i];
-      const exercise = workout.exercises.find(ex => ex.name === exerciseName);
+    for (let i = namedHistory.length - 1; i >= 0 && history.length < maxWorkouts; i--) {
+      const workout = namedHistory[i];
+      const exercise = workout.exercises.find(ex => exerciseNameKey(ex.name) === exerciseNameKey(exerciseName));
       if (!exercise || !exercise.sets || exercise.sets.length === 0) continue;
 
       let bestE1RM = 0;
@@ -3097,6 +3145,27 @@ const WorkoutTracker = () => {
     await dbOperations.saveHistory(editingHistory);
     setEditingHistory(null);
     setActiveView('history');
+  };
+
+  // Moves all history, program and in-progress entries of one exercise under another name.
+  const mergeExercises = async () => {
+    if (!mergeFrom || !mergeInto || exerciseNameKey(mergeFrom) === exerciseNameKey(mergeInto)) return;
+    if (!confirm(`Merge "${mergeFrom}" into "${mergeInto}"? All past workouts and programs are renamed. This cannot be undone (use Backup to File first).`)) return;
+    const group = getMuscleGroup(mergeInto);
+    const changedHistory = renameExercise(completedWorkouts, mergeFrom, mergeInto, group);
+    for (const record of changedHistory) await dbOperations.saveHistory(record);
+    const byId = new Map(changedHistory.map(r => [r.id, r]));
+    setCompletedWorkouts(prev => prev.map(w => byId.get(w.id) || w));
+
+    const renamedPrograms = programs.map(program => {
+      const days = new Map(renameExercise(program.workouts, mergeFrom, mergeInto, group).map(d => [d.id, d]));
+      return { ...program, workouts: program.workouts.map(d => days.get(d.id) || d) };
+    });
+    await dbOperations.savePrograms(renamedPrograms);
+    setPrograms(renamedPrograms);
+    setCurrentLog(prev => (prev ? renameExercise([prev], mergeFrom, mergeInto, group)[0] || prev : prev));
+    setMergeFrom('');
+    setMergeInto('');
   };
 
   const updateHistoryEnergyLevel = (level) => {
@@ -5725,6 +5794,34 @@ const WorkoutTracker = () => {
               History
             </h2>
             
+            {completedWorkouts.length > 0 && (() => {
+              const names = [...new Set(namedHistory.flatMap(w => w.exercises.map(ex => ex.name)).filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b));
+              const selectCls = `w-full px-3 py-2 mb-2 ${darkMode ? 'bg-gray-900 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'} border rounded-lg text-sm`;
+              return (
+                <details className={`${darkMode ? 'bg-gray-800/50 border-gray-700 text-white' : 'bg-white border-gray-200 text-gray-900'} border rounded-2xl p-4`}>
+                  <summary className="font-semibold text-sm">Merge duplicate exercises</summary>
+                  <div className="mt-3">
+                    <select value={mergeFrom} onChange={(e) => setMergeFrom(e.target.value)} className={selectCls}>
+                      <option value="">Merge this…</option>
+                      {names.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                    <select value={mergeInto} onChange={(e) => setMergeInto(e.target.value)} className={selectCls}>
+                      <option value="">…into this</option>
+                      {names.filter(n => n !== mergeFrom).map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                    <button
+                      onClick={mergeExercises}
+                      disabled={!mergeFrom || !mergeInto || mergeFrom === mergeInto}
+                      className={`w-full px-4 py-2 rounded-lg text-sm font-semibold ${darkMode ? 'bg-gray-700 text-white' : 'bg-gray-200 text-gray-900'} disabled:opacity-50`}
+                    >
+                      Merge
+                    </button>
+                  </div>
+                </details>
+              );
+            })()}
+
             {completedWorkouts.length === 0 ? (
               <div className={`${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'} border rounded-2xl p-12 text-center`}>
                 <div className="mb-4 flex justify-center"><BarChart3 size={64} className={darkMode ? 'text-gray-600' : 'text-gray-400'} /></div>
