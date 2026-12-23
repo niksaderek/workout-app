@@ -76,7 +76,20 @@
         'Wide Push-ups',
         'Incline Push-ups',
         'Knee Push-ups',
-        'Dips (Chest Focus)'
+        'Dips (Chest Focus)',
+        'Dumbbell Incline Press',
+        'Incline Dumbbell Bench Press',
+        'Dumbbell Fly',
+        'Incline Dumbbell Fly',
+        'Cable Flyes',
+        'Low-to-High Cable Fly',
+        'Pec Deck',
+        'Smith Machine Bench Press',
+        'Smith Machine Incline Press',
+        'Floor Press',
+        'Landmine Press',
+        'Archer Push-ups',
+        'Decline Push-ups'
       ],
       back: [
         'Deadlift',
@@ -94,8 +107,30 @@
         'Single-Arm Lat Pulldown',
         'Straight-Arm Pulldown',
         'Cable Row',
+        'Back Extension',
         'Face Pulls',
-        'Shrugs'
+        'Shrugs',
+        'Dumbbell Shrugs',
+        'Wide-Grip Lat Pulldown',
+        'Neutral-Grip Lat Pulldown',
+        'Reverse-Grip Pulldown',
+        'Wide-Grip Pull-ups',
+        'Neutral-Grip Pull-ups',
+        'Assisted Pull-ups',
+        'Seated Cable Row',
+        'One-Arm Cable Row',
+        'Machine Row',
+        'Low Row',
+        'Seal Row',
+        'Meadows Row',
+        'Rack Pull',
+        'Sumo Deadlift',
+        'Stiff-Leg Deadlift',
+        'Dumbbell Deadlift',
+        'Good Morning',
+        'Hyperextension',
+        'Reverse Hyperextension',
+        'Dumbbell Pullover'
       ],
       shoulders: [
         'Overhead Press (OHP)',
@@ -109,7 +144,19 @@
         'Reverse Pec Deck',
         'Arnold Press',
         'Upright Row',
-        'Pike Push-ups'
+        'Pike Push-ups',
+        'Dumbbell Lateral Raise',
+        'Machine Lateral Raise',
+        'Leaning Lateral Raise',
+        'Rear-Delt Fly',
+        'Rear-Delt Fly Machine',
+        'Cable Rear Delt Fly',
+        'Overhead Dumbbell Press',
+        'Seated Dumbbell Press',
+        'Landmine Shoulder Press',
+        'Push Press',
+        'Cable Front Raise',
+        'Plate Front Raise'
       ],
       legs: [
         'Back Squat',
@@ -131,7 +178,29 @@
         'Leg Extension',
         'Leg Curl',
         'Seated Leg Curl',
-        'Calf Raises'
+        'Calf Raises',
+        'Lying Leg Curl',
+        'Leg Curls',
+        'Standing Calf Raise',
+        'Seated Calf Raise',
+        'Leg Press Calf Raise',
+        'Dumbbell Squat',
+        'Dumbbell Front Squat',
+        'Smith Machine Squat',
+        'Box Squat',
+        'Sumo Squat',
+        'Sissy Squat',
+        'Reverse Lunges',
+        'Walking Lunges',
+        'Dumbbell Lunges',
+        'Dumbbell Bulgarian Split Squat',
+        'Single-Leg Leg Press',
+        'Single-Leg Romanian Deadlift',
+        'Nordic Curl',
+        'Hip Abduction',
+        'Hip Adduction',
+        'Glute Kickback',
+        'Cable Pull-Through'
       ],
       arms: [
         'Barbell Curl',
@@ -148,7 +217,24 @@
         'Tricep Kickback',
         'Close-Grip Bench Press',
         'Bench Dips',
-        'Dips (Triceps Focus)'
+        'Dips (Triceps Focus)',
+        'Incline Dumbbell Curl',
+        'Spider Curl',
+        'Bayesian Curl',
+        'Zottman Curl',
+        'Reverse Curl',
+        'Cable Hammer Curl',
+        'Rope Hammer Curl',
+        'Dumbbell Hammer Curl',
+        'Cable Triceps Extension',
+        'Overhead Cable Triceps Extension',
+        'Dumbbell Triceps Extension',
+        'Lying Triceps Extension',
+        'Cable Skull Crushers',
+        'Single-Arm Triceps Pushdown',
+        'V-Bar Pushdown',
+        'Triceps Dumbbell Kickback',
+        'JM Press'
       ],
       core: [
         'Plank',
@@ -168,10 +254,46 @@
         'Dead Bug',
         'Pallof Press',
         'Bicycle Crunches',
-        'Mountain Climbers'
+        'Mountain Climbers',
+        'Oblique Crunch',
+        'Side Bend',
+        'Dumbbell Side Bend',
+        'Hanging Knee Raises',
+        'Toes to Bar',
+        'Weighted Crunch',
+        'Decline Crunch',
+        'Cable Woodchop',
+        'Landmine Twist',
+        'Dragon Flag',
+        'L-Sit',
+        'Copenhagen Plank',
+        'Hollow Hold',
+        'Bird Dog',
+        'Oblique Walk',
+        'Oblique Dumbbell Walk'
+      ],
+      neck: [
+        'Neck Flexion',
+        'Neck Extension',
+        'Neck Side Flexion',
+        'Neck Lateral Flexion',
+        'Neck Sides',
+        'Neck Curl',
+        'Neck Isometric Hold'
+      ],
+      grip: [
+        "Farmer's Walk",
+        "Farmer's Walk One Hand",
+        'Suitcase Carry',
+        'Dead Hang',
+        'Towel Hang',
+        'Fat Grip Hold',
+        'Wrist Curl',
+        'Reverse Wrist Curl',
+        'Plate Pinch',
+        'Hand Gripper'
       ],
       other: [
-        "Farmer's Walk",
         'Sled Push',
         'Sled Pull',
         'Battle Ropes',
@@ -1269,6 +1391,25 @@ const soundSystem = {
   }
 };
 
+// A live workout auto-pauses its timer after this long with no logged change.
+const IDLE_PAUSE_MS = 30 * 60 * 1000;
+
+// Active workout time: wall-clock since start, minus paused/idle stretches.
+// `pausedAt` (ms) freezes the clock; `idleMs` is the total already excluded.
+const getActiveElapsedMs = (log, now) => {
+  const start = new Date(log.date).getTime();
+  const end = log.pausedAt != null ? log.pausedAt : now;
+  return Math.max(0, end - start - (log.idleMs || 0));
+};
+
+// Unpause: the paused stretch up to `now` becomes excluded time.
+const withTimerResumed = (log, now) => ({
+  ...log,
+  idleMs: (log.idleMs || 0) + (now - log.pausedAt),
+  pausedAt: null,
+  lastActivityAt: now
+});
+
 const WorkoutTracker = () => {
   const [programs, setPrograms] = useState([]);
   const [activeProgramId, setActiveProgramId] = useState(null);
@@ -1415,14 +1556,41 @@ const WorkoutTracker = () => {
   }, [currentLog, hasInitialized]);
 
   // Live workout timer — ticks every second while a workout is active
+  // Freezes at the last logged change once IDLE_PAUSE_MS passes with none (also on reopening a stale saved workout).
   useEffect(() => {
     if (!currentLog) { setElapsedSeconds(0); return; }
-    const start = new Date(currentLog.date).getTime();
-    const tick = () => setElapsedSeconds(Math.floor((Date.now() - start) / 1000));
+    const tick = () => {
+      const now = Date.now();
+      if (currentLog.pausedAt == null && currentLog.lastActivityAt != null && now - currentLog.lastActivityAt > IDLE_PAUSE_MS) {
+        setCurrentLog(prev => (prev && prev.pausedAt == null ? { ...prev, pausedAt: prev.lastActivityAt } : prev));
+        return;
+      }
+      setElapsedSeconds(Math.floor(getActiveElapsedMs(currentLog, now) / 1000));
+    };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [currentLog?.date]);
+  }, [currentLog?.date, currentLog?.pausedAt, currentLog?.idleMs, currentLog?.lastActivityAt]);
+
+  // Any edit to the log (sets, exercise names, difficulty, energy) counts as activity: it records the time and,
+  // if the timer was paused, resumes it with the paused stretch excluded. Loading a log is not activity.
+  const activitySigRef = React.useRef(null);
+  useEffect(() => {
+    if (!currentLog) { activitySigRef.current = null; return; }
+    const sig = JSON.stringify([currentLog.date, currentLog.exercises, currentLog.energyLevel]);
+    const prevSig = activitySigRef.current;
+    activitySigRef.current = sig;
+    if (prevSig == null || prevSig === sig) return;
+    const now = Date.now();
+    setCurrentLog(prev => {
+      if (!prev) return prev;
+      return prev.pausedAt != null ? withTimerResumed(prev, now) : { ...prev, lastActivityAt: now };
+    });
+  }, [currentLog]);
+
+  const resumeTimer = () => {
+    setCurrentLog(prev => (prev && prev.pausedAt != null ? withTimerResumed(prev, Date.now()) : prev));
+  };
 
   const handleUpdateApp = () => {
     setShowUpdateNotification(false);
@@ -1800,6 +1968,9 @@ const WorkoutTracker = () => {
     // raise" must beat "lat", "leg raise" must beat "raise". Generic single-word
     // keywords live at the bottom and only fire when nothing specific matched.
     const RULES = [
+      // Neck and grip first: "neck extension" must beat the generic 'extension', "wrist curl" the generic 'curl'
+      { group: 'neck',      words: ['neck'] },
+      { group: 'grip',      words: ['farmer', 'suitcase carry', 'dead hang', 'wrist curl', 'plate pinch'] },
       // Specific multi-word movements
       { group: 'core',      words: ['leg raise', 'knee raise', 'pallof', 'ab wheel', 'sit-up', 'situp', 'v-up', 'dead bug', 'flutter', 'russian twist', 'hollow'] },
       { group: 'shoulders', words: ['lateral raise', 'front raise', 'rear delt', 'shoulder press', 'overhead press', 'military press', 'arnold press', 'face pull', 'upright row', 'shrug'] },
@@ -1823,6 +1994,14 @@ const WorkoutTracker = () => {
     }
 
     return 'other'; // Default fallback
+  };
+
+  // Muscle group used by stats. A stored group is kept (it may be a manual choice), except that records
+  // saved before the neck/grip groups existed carry 'other' or a wrong guess for those exercises.
+  const resolveMuscleGroup = (exercise) => {
+    const byName = getMuscleGroup(exercise.name);
+    if (byName === 'neck' || byName === 'grip') return byName;
+    return exercise.muscleGroup && exercise.muscleGroup !== 'other' ? exercise.muscleGroup : byName;
   };
 
   // ABOUTME: Resolves how an exercise is measured (reps/seconds/meters) and
@@ -2587,6 +2766,9 @@ const WorkoutTracker = () => {
       workoutName: workout.name,
       workoutEmoji: workout.emoji,
       date: new Date().toISOString(),
+      lastActivityAt: Date.now(),
+      idleMs: 0,
+      pausedAt: null,
       energyLevel: null,
       exercises: workout.exercises.map(ex => {
         const prefillUnit = getExerciseUnit(ex);
@@ -2643,6 +2825,7 @@ const WorkoutTracker = () => {
   const updateExerciseName = (exerciseIndex, newName) => {
     const updated = { ...currentLog };
     updated.exercises[exerciseIndex].name = newName;
+    updated.exercises[exerciseIndex].muscleGroup = getMuscleGroup(newName);
     setCurrentLog(updated);
   };
 
@@ -2690,7 +2873,11 @@ const WorkoutTracker = () => {
     // recommendations have an accurate per-workout reference (the global BW store
     // is only weighed in occasionally; nearest-date lookup over a sparse store
     // would otherwise snap every old workout to the same recent value).
-    const completed = { ...(bodyWeight ? { ...currentLog, bodyWeightSnapshot: bodyWeight } : currentLog), finishedAt: new Date().toISOString(), programId: activeProgramId };
+    // finishedAt = start + active time, so history duration (finishedAt - date) excludes paused/idle stretches.
+    const { pausedAt, idleMs, lastActivityAt, ...logFields } = currentLog;
+    const activeMs = getActiveElapsedMs(currentLog, Date.now());
+    const finishedAt = new Date(new Date(currentLog.date).getTime() + activeMs).toISOString();
+    const completed = { ...(bodyWeight ? { ...logFields, bodyWeightSnapshot: bodyWeight } : logFields), finishedAt, programId: activeProgramId };
     await saveHistory(completed);
     setCurrentLog(null);
     localStorage.removeItem('currentWorkout');
@@ -2779,7 +2966,10 @@ const WorkoutTracker = () => {
     setEditingWorkout(prev => ({
       ...prev,
       exercises: prev.exercises.map((ex, idx) =>
-        idx === index ? { ...ex, [field]: value } : ex
+        idx !== index ? ex
+          // Renaming re-derives the muscle group so a new exercise is counted in the right group at once
+          : field === 'name' ? { ...ex, name: value, muscleGroup: getMuscleGroup(value) }
+          : { ...ex, [field]: value }
       )
     }));
   };
@@ -2913,9 +3103,19 @@ const WorkoutTracker = () => {
     setEditingHistory(prev => ({ ...prev, energyLevel: level }));
   };
 
+  // Duration is finishedAt - date; editing it moves finishedAt, never the start date.
+  const updateHistoryDuration = (hours, minutes) => {
+    const h = Math.max(0, parseInt(hours, 10) || 0);
+    const m = Math.max(0, parseInt(minutes, 10) || 0);
+    setEditingHistory(prev => ({
+      ...prev,
+      finishedAt: new Date(new Date(prev.date).getTime() + (h * 3600 + m * 60) * 1000).toISOString()
+    }));
+  };
+
   const updateHistoryExerciseName = (exIdx, newName) => {
     const updated = { ...editingHistory };
-    updated.exercises[exIdx] = { ...updated.exercises[exIdx], name: newName };
+    updated.exercises[exIdx] = { ...updated.exercises[exIdx], name: newName, muscleGroup: getMuscleGroup(newName) };
     setEditingHistory(updated);
   };
 
@@ -3441,7 +3641,8 @@ const WorkoutTracker = () => {
       const stats = {};
       workouts.forEach(workout => {
         workout.exercises.forEach(exercise => {
-          const muscleGroup = exercise.muscleGroup || getMuscleGroup(exercise.name);
+          const muscleGroup = resolveMuscleGroup(exercise);
+          const unit = UNIT_CONFIG[getExerciseUnit(exercise)];
 
           if (!stats[muscleGroup]) {
             stats[muscleGroup] = { volume: 0, reps: 0, sets: 0 };
@@ -3452,9 +3653,10 @@ const WorkoutTracker = () => {
             const rep = parseFloat(set.reps) || 0;
 
             if (rep > 0) {
-              stats[muscleGroup].reps += rep;
               stats[muscleGroup].sets += 1;
-              if (weight > 0) {
+              // seconds/meters are not reps and weight x seconds is not volume
+              if (unit.countsAsReps) stats[muscleGroup].reps += rep;
+              if (unit.countsAsVolume && weight > 0) {
                 stats[muscleGroup].volume += weight * rep;
               }
             }
@@ -3868,7 +4070,7 @@ const WorkoutTracker = () => {
               <Dumbbell className={darkMode ? 'text-gray-400' : 'text-gray-600'} size={28} style={{ alignSelf: 'center' }} />
               <h1 className={`text-2xl font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>Workout Pro</h1>
               {activeView === 'logging' && currentLog && (
-                <span className="font-mono text-lg font-bold" style={{ color: darkMode ? '#4ade80' : '#16a34a' }}>
+                <span className="font-mono text-lg font-bold" style={{ color: currentLog.pausedAt != null ? (darkMode ? '#fbbf24' : '#d97706') : (darkMode ? '#4ade80' : '#16a34a') }}>
                   {String(Math.floor(elapsedSeconds / 3600)).padStart(2,'0')}:{String(Math.floor((elapsedSeconds % 3600) / 60)).padStart(2,'0')}:{String(elapsedSeconds % 60).padStart(2,'0')}
                 </span>
               )}
@@ -4733,11 +4935,15 @@ const WorkoutTracker = () => {
                 }
 
                 // For weekly view, show all muscle groups (even those with 0 sets)
+                // Groups without a benchmark (neck, grip) appear only when trained that week.
                 const allMuscleGroups = showBenchmarks
-                  ? Object.keys(WEEKLY_SET_BENCHMARKS).map(group => {
-                      const existing = muscleGroupData ? muscleGroupData[group] : null;
-                      return [group, existing || { sets: 0, reps: 0, volume: 0 }];
-                    })
+                  ? [
+                      ...Object.keys(WEEKLY_SET_BENCHMARKS).map(group => {
+                        const existing = muscleGroupData ? muscleGroupData[group] : null;
+                        return [group, existing || { sets: 0, reps: 0, volume: 0 }];
+                      }),
+                      ...Object.entries(muscleGroupData || {}).filter(([group]) => !WEEKLY_SET_BENCHMARKS[group])
+                    ]
                   : Object.entries(muscleGroupData);
 
                 return (
@@ -4751,7 +4957,7 @@ const WorkoutTracker = () => {
                       {allMuscleGroups
                         .sort((a, b) => {
                           // Sort by benchmark order for consistency
-                          const order = ['chest', 'back', 'shoulders', 'legs', 'arms', 'core', 'other'];
+                          const order = ['chest', 'back', 'shoulders', 'legs', 'arms', 'core', 'neck', 'grip', 'other'];
                           return order.indexOf(a[0]) - order.indexOf(b[0]);
                         })
                         .filter(([group]) => group !== 'other') // Hide 'other' category
@@ -5175,9 +5381,17 @@ const WorkoutTracker = () => {
                       hour: '2-digit',
                       minute: '2-digit'
                     })}</span>
-                    <span className="font-mono font-semibold" style={{ color: darkMode ? '#4ade80' : '#16a34a' }}>
+                    <span className="font-mono font-semibold" style={{ color: currentLog.pausedAt != null ? (darkMode ? '#fbbf24' : '#d97706') : (darkMode ? '#4ade80' : '#16a34a') }}>
                       {String(Math.floor(elapsedSeconds / 3600)).padStart(2,'0')}:{String(Math.floor((elapsedSeconds % 3600) / 60)).padStart(2,'0')}:{String(elapsedSeconds % 60).padStart(2,'0')}
                     </span>
+                    {currentLog.pausedAt != null && (
+                      <button
+                        onClick={resumeTimer}
+                        className="px-2 py-0.5 rounded-lg text-xs font-semibold border-2 border-amber-500 bg-amber-500/20 text-amber-400 touch-manipulation"
+                      >
+                        Paused · Resume
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -5691,6 +5905,8 @@ const WorkoutTracker = () => {
                       <option value="legs">Legs</option>
                       <option value="arms">Arms</option>
                       <option value="core">Core</option>
+                      <option value="neck">Neck</option>
+                      <option value="grip">Grip</option>
                       <option value="other">Other</option>
                     </select>
                   </div>
@@ -5799,6 +6015,45 @@ const WorkoutTracker = () => {
                   ))}
                 </div>
               </div>
+
+              {/* Duration */}
+              {(() => {
+                const secs = editingHistory.finishedAt
+                  ? Math.max(0, Math.floor((new Date(editingHistory.finishedAt) - new Date(editingHistory.date)) / 1000))
+                  : null;
+                const durH = secs == null ? '' : Math.floor(secs / 3600);
+                const durM = secs == null ? '' : Math.floor((secs % 3600) / 60);
+                const inputCls = `w-20 px-3 py-2 ${darkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-gray-900'} border rounded-lg text-center font-semibold focus:border-gray-500 focus:outline-none`;
+                return (
+                  <div className={`${darkMode ? 'bg-gray-900/50 border-gray-700' : 'bg-gray-50 border-gray-200'} border rounded-xl p-4 mb-4`}>
+                    <div className={`text-xs font-semibold uppercase tracking-wide ${darkMode ? 'text-gray-400' : 'text-gray-500'} mb-3`}>Duration</div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        placeholder="0"
+                        value={durH}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => updateHistoryDuration(e.target.value, durM)}
+                        className={inputCls}
+                      />
+                      <span className={`${darkMode ? 'text-gray-400' : 'text-gray-600'} font-semibold`}>h</span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        placeholder="0"
+                        value={durM}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => updateHistoryDuration(durH, e.target.value)}
+                        className={inputCls}
+                      />
+                      <span className={`${darkMode ? 'text-gray-400' : 'text-gray-600'} font-semibold`}>min</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Exercises */}
               {editingHistory.exercises.map((exercise, exIdx) => (
